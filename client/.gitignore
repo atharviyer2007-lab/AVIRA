@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Protected live exports stay outside the source checkpoint.
+final-exports/
