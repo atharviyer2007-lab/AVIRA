@@ -6,6 +6,7 @@ export function publicAviraConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     paymentTestMode: flags.BOOKING_ENABLED && flags.PAYMENTS_ENABLED,
     flags,
+    googleClientId: env.GOOGLE_CLIENT_ID?.trim() || undefined,
   };
 }
 
