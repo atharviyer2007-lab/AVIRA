@@ -46,6 +46,7 @@ export function createApp(options: AppOptions = {}) {
   const app = express();
   const dbProbe = options.dbProbe ?? defaultDbProbe;
   const errorTracker = options.errorTracker ?? createErrorTracker();
+  app.set("trust proxy", 1);
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -53,9 +54,9 @@ export function createApp(options: AppOptions = {}) {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     const isDevelopment = process.env.NODE_ENV === "development";
-    const cspConnect = isDevelopment ? "'self' ws://localhost:* ws://127.0.0.1:*" : "'self'";
-    const cspScript = isDevelopment ? "'self' 'unsafe-inline'" : "'self'";
-    res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src ${cspScript}; connect-src ${cspConnect}`);
+    const cspConnect = isDevelopment ? "'self' ws://localhost:* ws://127.0.0.1:* https://accounts.google.com https://oauth2.googleapis.com" : "'self' https://accounts.google.com https://oauth2.googleapis.com";
+    const cspScript = isDevelopment ? "'self' 'unsafe-inline' https://accounts.google.com/gsi/client" : "'self' https://accounts.google.com/gsi/client";
+    res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; script-src ${cspScript}; connect-src ${cspConnect}; frame-src https://accounts.google.com`);
     if (process.env.NODE_ENV === "production") res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
   });
@@ -82,6 +83,16 @@ export function createApp(options: AppOptions = {}) {
   app.use(express.json({ limit: "128kb" }));
   app.use(express.urlencoded({ limit: "16kb", extended: true }));
   app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+  app.get("/robots.txt", (_req, res) => {
+    const origin = process.env.PUBLIC_APP_ORIGIN?.trim().replace(/\/$/, "");
+    res.type("text/plain").send(`User-agent: *\nAllow: /${origin && /^https:\/\//i.test(origin) ? `\nSitemap: ${origin}/sitemap.xml` : ""}\n`);
+  });
+  app.get("/sitemap.xml", async (_req, res) => {
+    const origin = process.env.PUBLIC_APP_ORIGIN?.trim().replace(/\/$/, "");
+    if (!origin || !/^https:\/\//i.test(origin)) { res.status(503).type("text/plain").send("Public site origin is not configured."); return; }
+    // The current page templates are previews and remain noindex; do not publish placeholder URLs.
+    res.set("Cache-Control", "public, max-age=300").type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>`);
+  });
   app.get("/api/ready", async (_req, res) => {
     try {
       if (!await dbProbe()) throw new Error("database unavailable");
