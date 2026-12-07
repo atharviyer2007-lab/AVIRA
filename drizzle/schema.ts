@@ -32,6 +32,56 @@ export const authTokens = mysqlTable("avira_auth_tokens", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [uniqueIndex("avira_auth_tokens_hash_uq").on(table.tokenHash), index("avira_auth_tokens_user_type_idx").on(table.userId, table.type, table.expiresAt), foreignKey({ name: "avira_auth_tokens_user_fk", columns: [table.userId], foreignColumns: [users.id] }).onDelete("cascade")]);
 
+/** Short-lived, single-use email login codes; only a keyed digest is stored. */
+export const emailLoginCodes = mysqlTable("avira_email_login_codes", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  codeHash: varchar("codeHash", { length: 64 }).notNull(),
+  attempts: int("attempts").notNull().default(0),
+  expiresAt: timestamp("expiresAt").notNull(),
+  usedAt: timestamp("usedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [uniqueIndex("avira_email_login_codes_hash_uq").on(table.codeHash), index("avira_email_login_codes_user_idx").on(table.userId, table.createdAt), index("avira_email_login_codes_exp_idx").on(table.expiresAt), foreignKey({ name: "avira_email_login_codes_user_fk", columns: [table.userId], foreignColumns: [users.id] }).onDelete("cascade")]);
+
+/** Minimal callback/waitlist lead. Admin email delivery never includes its email. */
+export const waitlistLeads = mysqlTable("avira_waitlist_leads", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 160 }).notNull(),
+  email: varchar("email", { length: 320 }).notNull(),
+  emailCanonical: varchar("emailCanonical", { length: 320 }).notNull(),
+  postalCode: varchar("postalCode", { length: 6 }).notNull(),
+  interest: mysqlEnum("interest", ["service_updates", "callback", "location_updates"]).notNull(),
+  consentVersion: varchar("consentVersion", { length: 64 }).notNull(),
+  consentedAt: timestamp("consentedAt").notNull(),
+  withdrawTokenHash: varchar("withdrawTokenHash", { length: 64 }).notNull(),
+  userEmailStatus: mysqlEnum("userEmailStatus", ["pending", "sent", "failed"]).notNull().default("pending"),
+  adminEmailStatus: mysqlEnum("adminEmailStatus", ["pending", "sent", "failed"]).notNull().default("pending"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("avira_waitlist_email_uq").on(table.emailCanonical), uniqueIndex("avira_waitlist_withdraw_uq").on(table.withdrawTokenHash), index("avira_waitlist_created_idx").on(table.createdAt), index("avira_waitlist_email_status_idx").on(table.userEmailStatus, table.adminEmailStatus)]);
+
+/** Consent audit is linked to a lead and deleted with it after an explicit withdrawal. */
+export const waitlistConsentRecords = mysqlTable("avira_waitlist_consent_records", {
+  id: int("id").autoincrement().primaryKey(),
+  leadId: int("leadId").notNull(),
+  consentVersion: varchar("consentVersion", { length: 64 }).notNull(),
+  consentText: varchar("consentText", { length: 1200 }).notNull(),
+  status: mysqlEnum("status", ["granted", "withdrawn"]).notNull(),
+  occurredAt: timestamp("occurredAt").notNull(),
+}, table => [index("avira_waitlist_consent_lead_idx").on(table.leadId, table.occurredAt), foreignKey({ name: "avira_waitlist_consent_lead_fk", columns: [table.leadId], foreignColumns: [waitlistLeads.id] }).onDelete("cascade")]);
+
+/** TOTP key material is AES-GCM encrypted; the encryption key remains in Render. */
+export const adminTotpFactors = mysqlTable("avira_admin_totp_factors", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  secretCiphertext: varchar("secretCiphertext", { length: 512 }).notNull(),
+  enabledAt: timestamp("enabledAt"),
+  pendingExpiresAt: timestamp("pendingExpiresAt"),
+  lastCounter: int("lastCounter").notNull().default(-1),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("avira_admin_totp_user_uq").on(table.userId), foreignKey({ name: "avira_admin_totp_user_fk", columns: [table.userId], foreignColumns: [users.id] }).onDelete("cascade")]);
+
 /** Shared, atomic submission throttles; keys are keyed hashes, not raw identities. */
 export const rateLimitBuckets = mysqlTable("avira_rate_limit_buckets", {
   bucketKey: varchar("bucketKey", { length: 64 }).notNull(),
@@ -47,6 +97,7 @@ export const catalogueTests = mysqlTable("avira_catalogue_tests", {
   category: varchar("category", { length: 80 }).notNull(),
   description: text("description").notNull(),
   keywords: text("keywords").notNull(),
+  lifeStage: varchar("lifeStage", { length: 255 }),
   isPublished: boolean("isPublished").notNull().default(true),
   isDemo: boolean("isDemo").notNull().default(true),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -60,11 +111,31 @@ export const healthPackages = mysqlTable("avira_health_packages", {
   category: varchar("category", { length: 80 }).notNull(),
   description: text("description").notNull(),
   testSlugs: text("testSlugs").notNull(),
+  lifeStage: varchar("lifeStage", { length: 255 }),
   isPublished: boolean("isPublished").notNull().default(true),
   isDemo: boolean("isDemo").notNull().default(true),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [index("avira_packages_published_idx").on(table.isPublished)]);
+
+export const testContent = mysqlTable("avira_test_content", {
+  id: int("id").autoincrement().primaryKey(),
+  testSlug: varchar("testSlug", { length: 120 }).notNull().unique(),
+  overview: text("overview").notNull(),
+  orderedFor: text("orderedFor").notNull(),
+  symptoms: text("symptoms").notNull(),
+  sampleType: varchar("sampleType", { length: 120 }).notNull(),
+  fasting: varchar("fasting", { length: 255 }).notNull(),
+  preparation: text("preparation").notNull(),
+  resultsNote: text("resultsNote").notNull(),
+  whenToSeeDoctor: text("whenToSeeDoctor").notNull(),
+  managementNote: text("managementNote").notNull(),
+  relatedSlugs: text("relatedSlugs").notNull(),
+  sources: text("sources").notNull(),
+  reviewStatus: varchar("reviewStatus", { length: 60 }).notNull().default("draft_pending_clinician_review"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
 
 export const enquiries = mysqlTable("avira_enquiries", {
   id: int("id").autoincrement().primaryKey(),

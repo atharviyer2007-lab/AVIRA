@@ -1,0 +1,20 @@
+CREATE TABLE `avira_test_content` (
+	`id` int AUTO_INCREMENT NOT NULL,
+	`testSlug` varchar(120) NOT NULL,
+	`overview` text NOT NULL,
+	`orderedFor` text NOT NULL,
+	`symptoms` text NOT NULL,
+	`sampleType` varchar(120) NOT NULL,
+	`fasting` varchar(255) NOT NULL,
+	`preparation` text NOT NULL,
+	`resultsNote` text NOT NULL,
+	`whenToSeeDoctor` text NOT NULL,
+	`managementNote` text NOT NULL,
+	`relatedSlugs` text NOT NULL,
+	`sources` text NOT NULL,
+	`reviewStatus` varchar(60) NOT NULL DEFAULT 'draft_pending_clinician_review',
+	`createdAt` timestamp NOT NULL DEFAULT (now()),
+	`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	CONSTRAINT `avira_test_content_id` PRIMARY KEY(`id`),
+	CONSTRAINT `avira_test_content_testSlug_unique` UNIQUE(`testSlug`)
+);
