@@ -7,6 +7,8 @@ import { consumeSubmissionAllowance } from "./submissionLimit";
 import { isFeatureEnabled } from "./_core/featureFlags";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { sdk } from "./_core/sdk";
+import { sendSharedEmail } from "./email";
+import { beginAdminMfaChallenge } from "./adminMfa";
 import { COOKIE_NAME, SESSION_TTL_MS } from "@shared/const";
 import type { Request, Response } from "express";
 
@@ -24,69 +26,12 @@ const TOKEN_TTL_MS = 60 * 60 * 1000;
 const RESET_TTL_MS = 30 * 60 * 1000;
 const GENERIC_AUTH_ERROR = "Email or password is incorrect.";
 
-export class PasswordEmailProviderNotConfiguredError extends Error {
-  constructor() {
-    super("Password email provider is not configured.");
-    this.name = "PasswordEmailProviderNotConfiguredError";
-  }
-}
-
 export type PasswordEmailMessage = {
   kind: "verify_email" | "password_reset";
   to: string;
   token: string;
   origin: string;
 };
-
-export interface PasswordEmailProvider {
-  readonly id: string;
-  send(message: PasswordEmailMessage): Promise<void>;
-}
-
-function escapeHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-
-function passwordEmailContent(message: PasswordEmailMessage): { subject: string; html: string; text: string } {
-  const action = message.kind === "verify_email" ? "verify your AVIRA email address" : "reset your AVIRA password";
-  const path = message.kind === "verify_email" ? "/login?verify=" : "/login?reset=";
-  const url = `${message.origin}${path}${encodeURIComponent(message.token)}`;
-  const subject = message.kind === "verify_email" ? "Verify your AVIRA email address" : "Reset your AVIRA password";
-  const safeUrl = escapeHtml(url);
-  return {
-    subject,
-    html: `<p>Use the link below to ${action}:</p><p><a href="${safeUrl}">${escapeHtml(subject)}</a></p><p>This link is single-use and expires soon. If you did not request this, you can ignore this email.</p>`,
-    text: `Use this link to ${action}: ${url}\n\nThis link is single-use and expires soon. If you did not request this, you can ignore this email.`,
-  };
-}
-
-export class ResendPasswordEmailProvider implements PasswordEmailProvider {
-  readonly id = "resend";
-
-  constructor(private readonly apiKey: string, private readonly from: string, private readonly fetcher: typeof fetch = fetch) {}
-
-  async send(message: PasswordEmailMessage): Promise<void> {
-    const content = passwordEmailContent(message);
-    const response = await this.fetcher("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: this.from, to: [message.to], subject: content.subject, html: content.html, text: content.text }),
-    });
-    if (!response.ok) throw new Error("Resend email request failed.");
-  }
-}
-
-export function getPasswordEmailProvider(env: NodeJS.ProcessEnv = process.env): PasswordEmailProvider {
-  const selected = (env.PASSWORD_EMAIL_PROVIDER ?? "disabled").trim().toLowerCase();
-  if (!selected || selected === "disabled" || selected === "mock") throw new PasswordEmailProviderNotConfiguredError();
-  if (selected === "resend") {
-    const apiKey = env.RESEND_API_KEY?.trim();
-    const from = env.PASSWORD_EMAIL_FROM?.trim();
-    if (!apiKey || !from) throw new PasswordEmailProviderNotConfiguredError();
-    return new ResendPasswordEmailProvider(apiKey, from);
-  }
-  throw new PasswordEmailProviderNotConfiguredError();
-}
 
 function authUnavailable(): never {
   throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Email/password sign-in is not enabled yet." });
@@ -159,7 +104,8 @@ function origin(): string {
 
 async function sendPasswordEmail(message: PasswordEmailMessage): Promise<void> {
   try {
-    await getPasswordEmailProvider().send(message);
+    const result = await sendSharedEmail({ ...message });
+    if (!result.accepted) throw new Error("Email delivery failed.");
   } catch {
     throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Password email delivery is not configured." });
   }
@@ -178,16 +124,17 @@ export async function registerPasswordUser(input: { email: string; password: str
   const token = newToken();
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
 
+  let alreadyRegistered = false;
   try {
-    await getPasswordEmailProvider();
-    await db.transaction(async tx => {
+      await db.transaction(async tx => {
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.emailCanonical, email)).limit(1);
-      if (existing) throw new TRPCError({ code: "BAD_REQUEST", message: "If this email can be registered, a verification message will be sent." });
+      if (existing) { alreadyRegistered = true; return; }
       const openId = `email_${randomBytes(24).toString("hex")}`;
       const [created] = await tx.insert(users).values({ openId, name, email, emailCanonical: email, passwordHash, loginMethod: "password", passwordUpdatedAt: new Date() }).$returningId();
       await tx.insert(authTokens).values({ userId: created.id, type: "email_verification", tokenHash: tokenHash(token), expiresAt });
     });
-    await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: origin() });
+    // Same response whether or not the email exists, so accounts cannot be enumerated.
+    if (!alreadyRegistered) await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: origin() });
     return { accepted: true };
   } catch (error) {
     if (error instanceof TRPCError) throw error;
@@ -202,7 +149,7 @@ export async function loginWithPassword(input: { email: string; password: string
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Sign-in is temporarily unavailable." });
   const [user] = await db.select().from(users).where(eq(users.emailCanonical, email)).limit(1);
-  if (!user || !user.passwordHash || !user.emailVerifiedAt || !await verifyPassword(input.password, user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: GENERIC_AUTH_ERROR });
+  if (!user || user.role !== "user" || !user.passwordHash || !user.emailVerifiedAt || !await verifyPassword(input.password, user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: GENERIC_AUTH_ERROR });
   await db.update(users).set({ lastSignedIn: new Date() }).where(eq(users.id, user.id));
   const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name ?? "", sessionVersion: user.sessionVersion });
   res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(req), maxAge: SESSION_TTL_MS });
@@ -210,7 +157,7 @@ export async function loginWithPassword(input: { email: string; password: string
 }
 
 /** Public customers use loginWithPassword; this path refuses non-admin roles. */
-export async function loginAdminWithPassword(input: { email: string; password: string }, req: Request, res: Response): Promise<{ success: true }> {
+export async function loginAdminWithPassword(input: { email: string; password: string }, req: Request, res: Response): Promise<{ mfaRequired: true; setupRequired: boolean; setupSecret?: string; otpauthUrl?: string }> {
   assertPasswordAuthEnabled();
   const email = normalizeEmail(input.email);
   await requireAllowance(req, email, "admin-login");
@@ -218,10 +165,7 @@ export async function loginAdminWithPassword(input: { email: string; password: s
   if (!db) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Administrator sign-in is temporarily unavailable." });
   const [user] = await db.select().from(users).where(eq(users.emailCanonical, email)).limit(1);
   if (!user || user.role !== "admin" || !user.passwordHash || !user.emailVerifiedAt || !await verifyPassword(input.password, user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: GENERIC_AUTH_ERROR });
-  await db.update(users).set({ lastSignedIn: new Date() }).where(eq(users.id, user.id));
-  const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name ?? "", sessionVersion: user.sessionVersion });
-  res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(req), maxAge: SESSION_TTL_MS });
-  return { success: true };
+  return beginAdminMfaChallenge({ id: user.id, email: user.email }, req, res);
 }
 
 
