@@ -62,11 +62,24 @@ export async function loginWithGoogle(credential: string, req: Request, res: Res
   if (!db) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Sign-in is temporarily unavailable." });
   let [user] = await db.select().from(users).where(eq(users.emailCanonical, identity.email)).limit(1);
   if (user) {
-    if (user.role !== "user" || user.openId !== openId || user.loginMethod !== "google") {
+    // Administrator accounts never sign in through the customer Google flow.
+    if (user.role !== "user") {
       throw new TRPCError({ code: "UNAUTHORIZED", message: "Use the sign-in method already linked to this account." });
     }
-    await db.update(users).set({ lastSignedIn: new Date() }).where(eq(users.id, user.id));
-    user = { ...user, lastSignedIn: new Date() };
+    const now = new Date();
+    if (user.openId === openId && user.loginMethod === "google") {
+      await db.update(users).set({ lastSignedIn: now }).where(eq(users.id, user.id));
+      user = { ...user, lastSignedIn: now };
+    } else if (user.loginMethod === "google") {
+      // Same email but a different Google subject: refuse rather than hand the account to another Google identity.
+      throw new TRPCError({ code: "UNAUTHORIZED", message: "Use the sign-in method already linked to this account." });
+    } else {
+      // Existing password/email account: Google has verified this mailbox, so link it. The old password and every
+      // older session are revoked, because the password may have been set by someone who never owned the mailbox.
+      const nextVersion = user.sessionVersion + 1;
+      await db.update(users).set({ openId, loginMethod: "google", emailVerifiedAt: user.emailVerifiedAt ?? now, passwordHash: null, passwordUpdatedAt: null, sessionVersion: nextVersion, lastSignedIn: now, name: user.name || identity.name || null }).where(eq(users.id, user.id));
+      user = { ...user, openId, loginMethod: "google", passwordHash: null, sessionVersion: nextVersion, lastSignedIn: now };
+    }
   } else {
     const now = new Date();
     try {
