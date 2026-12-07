@@ -54,8 +54,8 @@ export async function sendSharedEmail(message: SharedEmailMessage, options: {
   const kind = message.kind;
   const apiKey = env.RESEND_API_KEY?.trim();
   const from = env.PASSWORD_EMAIL_FROM?.trim();
-  const logFailure = (reason: string) => {
-    try { logger.warn("email.delivery_failed", { kind, reason }); } catch { /* logging must not break email callers */ }
+  const logFailure = (reason: string, detail: Record<string, string | number> = {}) => {
+    try { logger.warn("email.delivery_failed", { kind, reason, ...detail }); } catch { /* logging must not break email callers */ }
   };
   if ((env.PASSWORD_EMAIL_PROVIDER ?? "disabled").trim().toLowerCase() !== "resend" || !apiKey || !from || !/^\S+@\S+\.\S+$/.test(message.to)) {
     logFailure("configuration_or_address_invalid");
@@ -73,7 +73,14 @@ export async function sendSharedEmail(message: SharedEmailMessage, options: {
       signal: controller.signal,
     });
     if (!response.ok) {
-      logFailure("provider_rejected");
+      // Log only the HTTP status and Resend's short error name (e.g. "validation_error"), never the message
+      // body, because it can contain email addresses.
+      const detail: Record<string, string | number> = { status: response.status };
+      try {
+        const body = await response.json() as { name?: unknown };
+        if (typeof body?.name === "string" && /^[a-z_]{1,64}$/.test(body.name)) detail.providerError = body.name;
+      } catch { /* the body is optional diagnostics */ }
+      logFailure("provider_rejected", detail);
       return { accepted: false };
     }
     return { accepted: true };

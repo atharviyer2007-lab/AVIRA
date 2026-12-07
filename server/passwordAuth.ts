@@ -41,6 +41,16 @@ export function assertPasswordAuthEnabled(env: NodeJS.ProcessEnv = process.env):
   if (!isFeatureEnabled("PASSWORD_AUTH_ENABLED", env)) authUnavailable();
 }
 
+/**
+ * Email verification is required unless EMAIL_VERIFICATION_REQUIRED is explicitly false/0/off/no.
+ * When it is off, new password accounts are marked verified immediately and no email is sent.
+ * That is meant for demos and free-tier deployments that have no verified sending domain.
+ */
+export function isEmailVerificationRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.EMAIL_VERIFICATION_REQUIRED?.trim().toLowerCase();
+  return !(value === "false" || value === "0" || value === "off" || value === "no");
+}
+
 export function normalizeEmail(email: string): string {
   const normalized = email.trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(normalized) || normalized.length > 320) throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a valid email address." });
@@ -107,11 +117,11 @@ async function sendPasswordEmail(message: PasswordEmailMessage): Promise<void> {
     const result = await sendSharedEmail({ ...message });
     if (!result.accepted) throw new Error("Email delivery failed.");
   } catch {
-    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Password email delivery is not configured." });
+    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "We could not send the email right now. Please try again later." });
   }
 }
 
-export async function registerPasswordUser(input: { email: string; password: string; name: string }, req: Request): Promise<{ accepted: true }> {
+export async function registerPasswordUser(input: { email: string; password: string; name: string }, req: Request): Promise<{ accepted: true; autoVerified?: true }> {
   assertPasswordAuthEnabled();
   const email = normalizeEmail(input.email);
   validatePassword(input.password);
@@ -123,20 +133,32 @@ export async function registerPasswordUser(input: { email: string; password: str
   const passwordHash = await hashPassword(input.password);
   const token = newToken();
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
+  const verificationRequired = isEmailVerificationRequired();
+  // Resolve the origin before creating anything so a configuration problem cannot leave a half-created account.
+  const appOrigin = verificationRequired ? origin() : "";
 
+  let createdUserId: number | null = null;
   try {
-      await db.transaction(async tx => {
+    await db.transaction(async tx => {
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.emailCanonical, email)).limit(1);
       if (existing) throw new TRPCError({ code: "BAD_REQUEST", message: "If this email can be registered, a verification message will be sent." });
       const openId = `email_${randomBytes(24).toString("hex")}`;
-      const [created] = await tx.insert(users).values({ openId, name, email, emailCanonical: email, passwordHash, loginMethod: "password", passwordUpdatedAt: new Date() }).$returningId();
-      await tx.insert(authTokens).values({ userId: created.id, type: "email_verification", tokenHash: tokenHash(token), expiresAt });
+      const now = new Date();
+      const [created] = await tx.insert(users).values({ openId, name, email, emailCanonical: email, passwordHash, loginMethod: "password", passwordUpdatedAt: now, ...(verificationRequired ? {} : { emailVerifiedAt: now }) }).$returningId();
+      createdUserId = created.id;
+      if (verificationRequired) await tx.insert(authTokens).values({ userId: created.id, type: "email_verification", tokenHash: tokenHash(token), expiresAt });
     });
-    await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: origin() });
+    if (!verificationRequired) return { accepted: true, autoVerified: true };
+    await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: appOrigin });
     return { accepted: true };
   } catch (error) {
+    // If the verification email could not be sent, remove the unverified account so the person can retry
+    // with the same address instead of being locked out by a row they can never verify.
+    if (createdUserId !== null) {
+      try { await db.delete(users).where(and(eq(users.id, createdUserId), isNull(users.emailVerifiedAt))); } catch { /* best effort */ }
+    }
     if (error instanceof TRPCError) throw error;
-    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Password email delivery is not configured." });
+    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Sign-up is temporarily unavailable. Please try again later." });
   }
 }
 
