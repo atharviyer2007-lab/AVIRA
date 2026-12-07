@@ -36,6 +36,12 @@ services:
         sync: false
       - key: PASSWORD_EMAIL_FROM
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: ADMIN_NOTIFY_EMAILS
+        sync: false
+      - key: ADMIN_2FA_ENCRYPTION_KEY
+        sync: false
       - key: REPORTS_ENABLED
         value: "false"
       - key: PARTNER_DOCS_ENABLED
