@@ -71,6 +71,14 @@ export function consumeSubmissionAllowance(subject: string, now = Date.now()): P
   return databaseStore.consume(keyedBucket(subject), now, SUBMISSION_WINDOW_MS, MAX_SUBMISSIONS);
 }
 
+/** Consume a policy-specific allowance in the same shared database store. */
+export function consumePolicyAllowance(subject: string, windowMs: number, maxAttempts: number, now = Date.now()): Promise<boolean> {
+  if (!subject || subject.length > 512 || !Number.isSafeInteger(windowMs) || windowMs < 1000 || !Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+    throw new Error("Invalid submission limiter policy");
+  }
+  return databaseStore.consume(keyedBucket(subject), now, windowMs, maxAttempts);
+}
+
 /** Explicit injection point for deterministic tests; production always uses MySQL above. */
 export function consumeWithStore(
   store: SharedLimitStore,

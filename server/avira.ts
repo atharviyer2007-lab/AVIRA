@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { adminAuditLog, bookingRequests, catalogueTests, consentRecords, customerAddresses, customerProfiles, enquiries, healthPackages, labLocations, labs, labSlots, labTests, partnerApplications, partnerLocations, partnerServices, partnerDocuments, partnerDocumentReviews, privateDocumentAccess, users } from "../drizzle/schema";
+import { adminAuditLog, bookingRequests, catalogueTests, consentRecords, customerAddresses, customerProfiles, enquiries, healthPackages, testContent, labLocations, labs, labSlots, labTests, partnerApplications, partnerLocations, partnerServices, partnerDocuments, partnerDocumentReviews, privateDocumentAccess, users } from "../drizzle/schema";
 import { getDb } from "./db";
 import { consumeSubmissionAllowance } from "./submissionLimit";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -36,6 +36,18 @@ const decodeList = (value: string) => {
 };
 const testOutput = (row: typeof catalogueTests.$inferSelect) => ({ ...row, keywords: decodeList(row.keywords) });
 const packageOutput = (row: typeof healthPackages.$inferSelect) => ({ ...row, testSlugs: decodeList(row.testSlugs) });
+const getTestContent = async (db: Awaited<ReturnType<typeof getDb>>, testSlug: string) => {
+  try {
+    if (!db) return null;
+    const [row] = await db.select().from(testContent).where(eq(testContent.testSlug, testSlug)).limit(1);
+    if (!row) return null;
+    const sources = (() => { try { const parsed: unknown = JSON.parse(row.sources); return Array.isArray(parsed) ? parsed.filter((item): item is { name: string; url: string } => typeof item === "object" && item !== null && typeof (item as { name?: unknown }).name === "string" && typeof (item as { url?: unknown }).url === "string") : []; } catch { return []; } })();
+    return { overview: row.overview, orderedFor: decodeList(row.orderedFor), symptoms: decodeList(row.symptoms), sampleType: row.sampleType, fasting: row.fasting, preparation: row.preparation, resultsNote: row.resultsNote, whenToSeeDoctor: decodeList(row.whenToSeeDoctor), managementNote: row.managementNote, relatedSlugs: decodeList(row.relatedSlugs), sources, reviewStatus: row.reviewStatus };
+  } catch (error) {
+    logger.warn("catalogue.test_content_unavailable", { errorType: error instanceof Error ? error.name : typeof error });
+    return null;
+  }
+};
 const labAgeDays = () => { const parsed = Number(process.env.AVIRA_PRICE_MAX_AGE_DAYS ?? 30); return Number.isFinite(parsed) && parsed > 0 && parsed <= 3650 ? parsed : 30; };
 const getPublicLabData = async (db: Awaited<ReturnType<typeof getDb>>, testSlug: string) => {
   if (!db) return { prices: [], slots: [], provider: getLabProvider().name };
@@ -52,6 +64,18 @@ const getPublicLabData = async (db: Awaited<ReturnType<typeof getDb>>, testSlug:
   } catch (error) { logger.warn("labs.public_unavailable", { errorType: error instanceof Error ? error.name : typeof error }); return { prices: [], slots: [], provider: getLabProvider().name }; }
 };
 const controlCharacters = /[\u0000-\u001F\u007F]/;
+const contactText = (max: number, min = 0) => z.string().trim().min(min).max(max).refine(value => !controlCharacters.test(value), "Control characters are not allowed.");
+export const contactEnquiryInput = z.object({
+  kind: z.literal("contact"),
+  name: contactText(160, 2),
+  email: z.email().max(320),
+  organisation: contactText(180).optional(),
+  city: contactText(100).optional(),
+  topic: contactText(100, 2),
+  message: contactText(800, 10),
+  consent: z.literal(true),
+  website: z.string().max(0).optional(),
+});
 const customerText = (max: number) => z.string().trim().min(1).max(max).refine(value => !controlCharacters.test(value), "Control characters are not allowed.");
 const optionalCustomerText = (max: number) => z.string().trim().max(max).refine(value => !controlCharacters.test(value), "Control characters are not allowed.").optional();
 const phoneSchema = z.string().trim().regex(/^(?:[6-9]\d{9}|\+91[6-9]\d{9})$/, "Enter a valid Indian phone number.");
@@ -123,23 +147,23 @@ const labTestInput = z.object({ id: z.number().int().positive().optional(), labI
 
 export const aviraRouter = router({
   catalogue: router({
-    tests: publicProcedure.input(z.object({ search: z.string().trim().max(120).optional(), category: z.string().trim().max(80).optional() }).optional()).query(async ({ input }) => {
+    tests: publicProcedure.input(z.object({ search: z.string().trim().max(120).optional(), category: z.string().trim().max(80).optional(), lifeStage: z.string().trim().max(80).optional() }).optional()).query(async ({ input }) => {
       const db = await dbOrThrow();
       const rows = await db.select().from(catalogueTests).where(and(eq(catalogueTests.isPublished, true), eq(catalogueTests.isDemo, false))).orderBy(asc(catalogueTests.name));
       const needle = input?.search?.toLowerCase();
-      const visible = rows.filter(row => (!input?.category || row.category === input.category) && (!needle || `${row.name} ${row.category} ${row.description} ${row.keywords}`.toLowerCase().includes(needle)));
+      const visible = rows.filter(row => (!input?.category || row.category === input.category) && (!input?.lifeStage || row.lifeStage?.split(",").map(value => value.trim()).includes(input.lifeStage)) && (!needle || `${row.name} ${row.category} ${row.description} ${row.keywords}`.toLowerCase().includes(needle)));
       return Promise.all(visible.map(async row => ({ ...testOutput(row), labData: await getPublicLabData(db, row.slug) })));
     }),
     testBySlug: publicProcedure.input(z.object({ slug: slugSchema })).query(async ({ input }) => {
       const db = await dbOrThrow();
       const [row] = await db.select().from(catalogueTests).where(and(eq(catalogueTests.slug, input.slug), eq(catalogueTests.isPublished, true), eq(catalogueTests.isDemo, false))).limit(1);
-      return row ? { ...testOutput(row), labData: await getPublicLabData(db, row.slug) } : null;
+      return row ? { ...testOutput(row), labData: await getPublicLabData(db, row.slug), content: await getTestContent(db, row.slug) } : null;
     }),
-    packages: publicProcedure.input(z.object({ search: z.string().trim().max(120).optional(), category: z.string().trim().max(80).optional() }).optional()).query(async ({ input }) => {
+    packages: publicProcedure.input(z.object({ search: z.string().trim().max(120).optional(), category: z.string().trim().max(80).optional(), lifeStage: z.string().trim().max(80).optional() }).optional()).query(async ({ input }) => {
       const db = await dbOrThrow();
       const rows = await db.select().from(healthPackages).where(and(eq(healthPackages.isPublished, true), eq(healthPackages.isDemo, false))).orderBy(asc(healthPackages.name));
       const needle = input?.search?.toLowerCase();
-      return rows.filter(row => (!input?.category || row.category === input.category) && (!needle || `${row.name} ${row.category} ${row.description}`.toLowerCase().includes(needle))).map(packageOutput);
+      return rows.filter(row => (!input?.category || row.category === input.category) && (!input?.lifeStage || row.lifeStage?.split(",").map(value => value.trim()).includes(input.lifeStage)) && (!needle || `${row.name} ${row.category} ${row.description}`.toLowerCase().includes(needle))).map(packageOutput);
     }),
     packageBySlug: publicProcedure.input(z.object({ slug: slugSchema })).query(async ({ input }) => {
       const db = await dbOrThrow();
@@ -152,17 +176,12 @@ export const aviraRouter = router({
   }),
 
   enquiries: router({
-    submit: publicProcedure.input(z.object({
-      kind: z.enum(["contact", "partner"]),
-      name: z.string().trim().min(2).max(160),
-      email: z.email().max(320),
-      organisation: z.string().trim().max(180).optional(),
-      city: z.string().trim().max(100).optional(),
-      topic: z.string().trim().min(2).max(100),
-      message: z.string().trim().min(10).max(800),
-      consent: z.literal(true),
-      website: z.string().max(0).optional(),
-    })).mutation(async ({ input, ctx }) => {
+    submit: publicProcedure.input(z.union([contactEnquiryInput, z.object({
+      kind: z.literal("partner"),
+      name: contactText(160, 2), email: z.email().max(320),
+      organisation: contactText(180).optional(), city: contactText(100).optional(),
+      topic: contactText(100, 2), message: contactText(800, 10), consent: z.literal(true), website: z.string().max(0).optional(),
+    })])).mutation(async ({ input, ctx }) => {
       if (input.website) throw new TRPCError({ code: "BAD_REQUEST", message: "Unable to accept this submission." });
       await enforceSubmissionLimit(`enquiry-ip:${ctx.req.socket.remoteAddress ?? "unknown"}`, "Please wait before sending another enquiry.");
       const db = await dbOrThrow();

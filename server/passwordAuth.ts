@@ -124,17 +124,15 @@ export async function registerPasswordUser(input: { email: string; password: str
   const token = newToken();
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
 
-  let alreadyRegistered = false;
   try {
       await db.transaction(async tx => {
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.emailCanonical, email)).limit(1);
-      if (existing) { alreadyRegistered = true; return; }
+      if (existing) throw new TRPCError({ code: "BAD_REQUEST", message: "If this email can be registered, a verification message will be sent." });
       const openId = `email_${randomBytes(24).toString("hex")}`;
       const [created] = await tx.insert(users).values({ openId, name, email, emailCanonical: email, passwordHash, loginMethod: "password", passwordUpdatedAt: new Date() }).$returningId();
       await tx.insert(authTokens).values({ userId: created.id, type: "email_verification", tokenHash: tokenHash(token), expiresAt });
     });
-    // Same response whether or not the email exists, so accounts cannot be enumerated.
-    if (!alreadyRegistered) await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: origin() });
+    await sendPasswordEmail({ kind: "verify_email", to: email, token, origin: origin() });
     return { accepted: true };
   } catch (error) {
     if (error instanceof TRPCError) throw error;
