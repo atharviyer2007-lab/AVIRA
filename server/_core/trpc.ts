@@ -1,12 +1,24 @@
 import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
+import { ZodError } from "zod";
 import type { TrpcContext } from "./context";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   errorFormatter({ shape, error }) {
-    const safeMessage = error.code === "UNAUTHORIZED" ? "Authentication required" : error.code === "FORBIDDEN" ? "Access denied" : error.code === "TOO_MANY_REQUESTS" ? "Too many requests" : error.code === "NOT_FOUND" ? "Not found" : error.code === "SERVICE_UNAVAILABLE" ? "Service temporarily unavailable" : "Request could not be completed";
+    // Never leak internals, but do give people an actionable message.
+    // Messages on these codes are authored in server code for end users;
+    // validation (Zod) and unexpected errors get fixed generic text.
+    const isValidation = error.cause instanceof ZodError;
+    const safeMessage =
+      error.code === "UNAUTHORIZED" ? "Authentication required"
+      : error.code === "FORBIDDEN" ? "Access denied"
+      : error.code === "NOT_FOUND" ? "Not found"
+      : error.code === "TOO_MANY_REQUESTS" ? "Too many attempts. Please wait about 15 minutes before trying again."
+      : error.code === "SERVICE_UNAVAILABLE" ? "Service temporarily unavailable. Please try again in a few minutes."
+      : error.code === "BAD_REQUEST" ? (isValidation ? "Please check the details you entered and try again." : error.message)
+      : "Request could not be completed. Please try again.";
     return { ...shape, message: safeMessage };
   },
 });
