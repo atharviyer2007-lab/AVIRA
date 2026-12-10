@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { Database, KeyRound, ShieldAlert, Save, RefreshCw, FileText } from "lucide-react";
 import { PageMeta } from "@/components/SiteShell";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -67,6 +68,7 @@ export default function Admin() {
   return <div className="page-wrap container">
     <PageMeta title="AVIRA administration" description="Role-protected AVIRA admin for persistent catalogue content, enquiries, follow-up requests and audit events." robots="noindex,nofollow" />
     <div className="page-intro"><span className="eyebrow"><KeyRound size={15} /> AVIRA administration</span><h1>Database-backed operations.</h1><p>This console requires the AVIRA administrator role. Every catalogue entry remains a demonstration listing until separately verified.</p></div>
+    {isAdmin && <p><Link className="text-link" href="/admin/reports">Report payments →</Link></p>}
     {loading ? <div className="notice-panel"><Database size={19} /><div><h2>Checking identity</h2><p>Loading your AVIRA administrator role…</p></div></div> : !user ? <div className="notice-panel"><LockKeyholeIcon /><div><h2>Sign in with your admin email</h2><p>Sign in with the configured administrator email and password. Email authentication alone does not grant the administrator role.</p><button type="button" className="button button--outline" onClick={() => { window.location.href = "/admin/login"; }}>Open admin email sign-in</button></div></div> : !isAdmin ? <div className="notice-panel"><ShieldAlert size={20} /><div><h2>Administrator access is not assigned</h2><p>You are signed in as {user.name || user.email || "a user"}. An AVIRA administrator role must be granted by the project owner in a trusted server-side admin bootstrap. Do not grant roles through a public signup or browser form.</p><p>See the README section “One-time administrator setup” for the owner-only command. After promotion, sign out and back in.</p></div></div> : <>
       <div className="notice-panel" style={{ marginTop: 15 }}><ShieldAlert size={20} /><div><h2>Sample content only — no clinical or partner verification</h2><p>Edits below update published demo catalogue content, not verified tests, provider availability, pricing or appointments. Never enter patient information here.</p></div></div>
       {message && <p role="status" className="form-success">{message}</p>}{failure && <p role="alert" className="form-error">{failure.message}</p>}
