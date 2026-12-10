@@ -1,4 +1,4 @@
-import { boolean, decimal, foreignKey, index, int, mysqlEnum, mysqlTable, primaryKey, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import { boolean, customType, decimal, foreignKey, index, int, mysqlEnum, mysqlTable, primaryKey, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 
 /** Core application users. Never expose role assignment in a customer profile. */
 export const users = mysqlTable("users", {
@@ -323,6 +323,33 @@ export const privacyRequests = mysqlTable("avira_privacy_requests", {
 export const partnerDocumentReviews = mysqlTable("avira_partner_document_reviews", {
   id: int("id").autoincrement().primaryKey(), documentId: int("documentId").notNull(), reviewerUserId: int("reviewerUserId").notNull(), decision: mysqlEnum("decision", ["accepted", "rejected"]).notNull(), note: varchar("note", { length: 1000 }), createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [index("avira_partner_doc_review_idx").on(table.documentId, table.createdAt), foreignKey({ name: "avira_partner_doc_review_doc_fk", columns: [table.documentId], foreignColumns: [partnerDocuments.id] }).onDelete("cascade"), foreignKey({ name: "avira_partner_doc_review_user_fk", columns: [table.reviewerUserId], foreignColumns: [users.id] }).onDelete("restrict")]);
+
+const longBlob = customType<{ data: Buffer; driverData: Buffer }>({ dataType() { return "longblob"; } });
+
+/** Manual-UPI report purchases: an admin uploads a PDF for a verified customer, the customer pays by UPI and submits the UTR, an admin approves. */
+export const reportOrders = mysqlTable("avira_report_orders", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 200 }).notNull(),
+  fileName: varchar("fileName", { length: 180 }).notNull(),
+  fileSize: int("fileSize").notNull(),
+  amountMinor: int("amountMinor").notNull(),
+  status: mysqlEnum("status", ["awaiting_payment", "pending_review", "paid", "rejected"]).notNull().default("awaiting_payment"),
+  utr: varchar("utr", { length: 40 }),
+  utrSubmittedAt: timestamp("utrSubmittedAt"),
+  reviewedByUserId: int("reviewedByUserId"),
+  reviewedAt: timestamp("reviewedAt"),
+  reviewNote: varchar("reviewNote", { length: 500 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("avira_report_orders_utr_uq").on(table.utr), index("avira_report_orders_user_idx").on(table.userId, table.createdAt), index("avira_report_orders_status_idx").on(table.status, table.createdAt)]);
+
+export const reportOrderFiles = mysqlTable("avira_report_order_files", {
+  orderId: int("orderId").primaryKey().references(() => reportOrders.id, { onDelete: "cascade" }),
+  content: longBlob("content").notNull(),
+  sha256: varchar("sha256", { length: 64 }).notNull(),
+});
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
