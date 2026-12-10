@@ -16,6 +16,10 @@ services:
         value: avira-production
       - key: AVIRA_SESSION_SECRET
         sync: false
+      - key: REPORT_UPI_ID
+        sync: false
+      - key: REPORT_UPI_NAME
+        value: AVIRA
       - key: DATABASE_URL
         sync: false
       - key: AVIRA_ALLOWED_ORIGINS
