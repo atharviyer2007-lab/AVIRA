@@ -46,9 +46,15 @@ export default function Login() {
   const verifyCode = trpc.auth.emailCodeVerify.useMutation({ onSuccess: goToAccount, onError: error => setMessage(friendlyAuthError(error)) });
   const googleLogin = trpc.auth.googleLogin.useMutation({ onSuccess: goToAccount, onError: error => setMessage(friendlyAuthError(error)) });
 
+  // True only when the Google button's <div> is actually on screen.
+  const showGoogle = Boolean(
+    passwordEnabled && googleClientId && !loading && !user && mode === "login" && !codeMode
+  );
+
   useEffect(() => { if (passwordEnabled && verifyToken) verify.mutate({ token: verifyToken }); }, [passwordEnabled, verifyToken]);
+
   useEffect(() => {
-    if (!passwordEnabled || !googleClientId || !googleButtonRef.current) return;
+    if (!showGoogle || !googleButtonRef.current) return;
     let cancelled = false;
     const renderButton = () => {
       if (cancelled || !googleButtonRef.current || !window.google?.accounts?.id) return;
@@ -63,7 +69,7 @@ export default function Login() {
     else if (existing) existing.addEventListener("load", renderButton, { once: true });
     else { const script = document.createElement("script"); script.src = "https://accounts.google.com/gsi/client"; script.async = true; script.defer = true; script.onload = renderButton; document.head.appendChild(script); }
     return () => { cancelled = true; };
-  }, [passwordEnabled, googleClientId]);
+  }, [showGoogle, googleClientId]);
 
   const pending = register.isPending || login.isPending || verify.isPending || requestReset.isPending || reset.isPending || requestCode.isPending || verifyCode.isPending || googleLogin.isPending;
   const submit = (event: React.FormEvent) => {
