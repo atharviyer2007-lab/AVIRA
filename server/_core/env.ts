@@ -9,7 +9,6 @@ const envSchema = z.object({
   PASSWORD_EMAIL_PROVIDER: z.string().optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
   PASSWORD_EMAIL_FROM: z.string().min(1).optional(),
-  EMAIL_VERIFICATION_REQUIRED: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   ADMIN_NOTIFY_EMAILS: z.string().optional(),
   ADMIN_2FA_ENCRYPTION_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/, "ADMIN_2FA_ENCRYPTION_KEY must be 64 hexadecimal characters").optional(),
@@ -19,11 +18,13 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
   AVIRA_ERROR_TRACKING_DSN: z.string().url().optional(),
+  REPORT_UPI_ID: z.string().optional(),
+  REPORT_UPI_NAME: z.string().optional(),
 });
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
 export const REQUIRED_PRODUCTION_ENV = ["AVIRA_SESSION_AUDIENCE", "AVIRA_SESSION_SECRET"] as const;
-export const OPTIONAL_ENV = ["DATABASE_URL", "PASSWORD_EMAIL_PROVIDER", "RESEND_API_KEY", "PASSWORD_EMAIL_FROM", "EMAIL_VERIFICATION_REQUIRED", "GOOGLE_CLIENT_ID", "ADMIN_NOTIFY_EMAILS", "ADMIN_2FA_ENCRYPTION_KEY", "PUBLIC_APP_ORIGIN", "AVIRA_ALLOWED_ORIGINS", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "AVIRA_ERROR_TRACKING_DSN"] as const;
+export const OPTIONAL_ENV = ["DATABASE_URL", "PASSWORD_EMAIL_PROVIDER", "RESEND_API_KEY", "PASSWORD_EMAIL_FROM", "GOOGLE_CLIENT_ID", "ADMIN_NOTIFY_EMAILS", "ADMIN_2FA_ENCRYPTION_KEY", "PUBLIC_APP_ORIGIN", "AVIRA_ALLOWED_ORIGINS", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "AVIRA_ERROR_TRACKING_DSN", "REPORT_UPI_ID", "REPORT_UPI_NAME"] as const;
 
 function formatIssues(issues: z.ZodIssue[]): string {
   return issues.map(issue => `${issue.path.join(".") || "environment"}: ${issue.message}`).join("; ");
@@ -37,15 +38,12 @@ export function validateEnv(raw: NodeJS.ProcessEnv = process.env, options: { req
     const missing = REQUIRED_PRODUCTION_ENV.filter(name => !parsed.data[name]);
     if (missing.length) throw new Error(`Missing required production environment variables: ${missing.join(", ")}`);
     if (raw.PASSWORD_AUTH_ENABLED === "true") {
-      // With EMAIL_VERIFICATION_REQUIRED=false, sign-up needs no email provider, so Resend settings are optional.
-      const verificationValue = parsed.data.EMAIL_VERIFICATION_REQUIRED?.trim().toLowerCase();
-      const needsEmailProvider = !(verificationValue === "false" || verificationValue === "0" || verificationValue === "off" || verificationValue === "no");
       const emailMissing = [
         !parsed.data.DATABASE_URL && "DATABASE_URL",
         !parsed.data.PUBLIC_APP_ORIGIN && "PUBLIC_APP_ORIGIN",
-        needsEmailProvider && parsed.data.PASSWORD_EMAIL_PROVIDER?.trim().toLowerCase() !== "resend" && "PASSWORD_EMAIL_PROVIDER=resend",
-        needsEmailProvider && !parsed.data.RESEND_API_KEY && "RESEND_API_KEY",
-        needsEmailProvider && !parsed.data.PASSWORD_EMAIL_FROM && "PASSWORD_EMAIL_FROM",
+        parsed.data.PASSWORD_EMAIL_PROVIDER?.trim().toLowerCase() !== "resend" && "PASSWORD_EMAIL_PROVIDER=resend",
+        !parsed.data.RESEND_API_KEY && "RESEND_API_KEY",
+        !parsed.data.PASSWORD_EMAIL_FROM && "PASSWORD_EMAIL_FROM",
         !parsed.data.ADMIN_2FA_ENCRYPTION_KEY && "ADMIN_2FA_ENCRYPTION_KEY",
       ].filter((value): value is string => Boolean(value));
       if (emailMissing.length) throw new Error(`Email authentication requires production configuration: ${emailMissing.join(", ")}`);

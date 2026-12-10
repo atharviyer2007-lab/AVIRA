@@ -16,6 +16,7 @@ import { assertPaymentsEnabled, processPaymentWebhookEvent } from "../payments";
 import { getPaymentProvider } from "../paymentProvider";
 import { consumeSubmissionAllowance } from "../submissionLimit";
 import { createPrivateDocumentRouter } from "../privateDocuments";
+import { createReportOrderRouter } from "../reportOrders";
 
 export type AppOptions = { dbProbe?: () => Promise<boolean>; errorTracker?: ErrorTracker };
 
@@ -56,7 +57,7 @@ export function createApp(options: AppOptions = {}) {
     const isDevelopment = process.env.NODE_ENV === "development";
     const cspConnect = isDevelopment ? "'self' ws://localhost:* ws://127.0.0.1:* https://accounts.google.com https://oauth2.googleapis.com" : "'self' https://accounts.google.com https://oauth2.googleapis.com";
     const cspScript = isDevelopment ? "'self' 'unsafe-inline' https://accounts.google.com/gsi/client" : "'self' https://accounts.google.com/gsi/client";
-    res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; script-src ${cspScript}; connect-src ${cspConnect}; frame-src https://accounts.google.com`);
+    res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src ${cspScript}; connect-src ${cspConnect}; frame-src https://accounts.google.com`);
     if (process.env.NODE_ENV === "production") res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
   });
@@ -79,6 +80,8 @@ export function createApp(options: AppOptions = {}) {
   });
   // Private documents bypass the general JSON parser only to accept bounded raw PDF bodies.
   app.use("/api/private", requireSameOriginForMutations, createPrivateDocumentRouter());
+  // Manual-UPI report purchases accept a bounded raw PDF body on the admin upload route only.
+  app.use("/api/report-orders", requireSameOriginForMutations, createReportOrderRouter());
   // Keep other request bodies small.
   app.use(express.json({ limit: "128kb" }));
   app.use(express.urlencoded({ limit: "16kb", extended: true }));
