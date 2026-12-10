@@ -1,50 +1,23 @@
 services:
   - type: web
-    name: avira
+    name: avira-admin-panel
     runtime: node
-    region: singapore
-    plan: 1c-2g
-    autoDeployTrigger: "off"
-    maxShutdownDelaySeconds: 120
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
-    startCommand: pnpm start
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: AVIRA_SESSION_AUDIENCE
-        value: avira-production
-      - key: AVIRA_SESSION_SECRET
-        sync: false
       - key: DATABASE_URL
         sync: false
-      - key: AVIRA_ALLOWED_ORIGINS
+      - key: ADMIN_EMAIL
         sync: false
-      - key: PUBLIC_APP_ORIGIN
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: BOOKING_ENABLED
-        value: "false"
-      - key: PAYMENTS_ENABLED
-        value: "false"
-      - key: NOTIFICATIONS_ENABLED
-        value: "false"
-      - key: PASSWORD_AUTH_ENABLED
-        value: "true"
-      - key: PASSWORD_EMAIL_PROVIDER
-        value: resend
-      - key: RESEND_API_KEY
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: UPI_ID
         sync: false
-      - key: PASSWORD_EMAIL_FROM
-        sync: false
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: ADMIN_NOTIFY_EMAILS
-        sync: false
-      - key: ADMIN_2FA_ENCRYPTION_KEY
-        sync: false
-      - key: REPORTS_ENABLED
-        value: "false"
-      - key: PARTNER_DOCS_ENABLED
-        value: "false"
-      - key: AVIRA_LAB_PROVIDER
-        value: http
+      - key: UPI_NAME
+        value: AVIRA
