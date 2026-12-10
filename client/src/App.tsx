@@ -23,6 +23,10 @@ const Insights = lazy(() => import("@/pages/Insights"));
 const InsightDetail = lazy(() => import("@/pages/InsightDetail"));
 const Legal = lazy(() => import("@/pages/Legal"));
 const Admin = lazy(() => import("@/pages/Admin"));
+const Waitlist = lazy(() => import("@/pages/Waitlist"));
+const WaitlistWithdraw = lazy(() => import("@/pages/WaitlistWithdraw"));
+const AdminWaitlist = lazy(() => import("@/pages/AdminWaitlist"));
+const AdminReports = lazy(() => import("@/pages/AdminReports"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const SearchResults = lazy(() => import("@/pages/SearchResults"));
 
@@ -42,6 +46,10 @@ function Router() {
         <Route path="/booking" component={Booking} />
         <Route path="/login" component={Login} />
         <Route path="/admin/login" component={AdminLogin} />
+        <Route path="/admin/waitlist" component={AdminWaitlist} />
+        <Route path="/admin/reports" component={AdminReports} />
+        <Route path="/waitlist/withdraw" component={WaitlistWithdraw} />
+        <Route path="/waitlist" component={Waitlist} />
         <Route path="/account" component={Account} />
         <Route path="/about" component={About} />
         <Route path="/partner" component={Partner} />
