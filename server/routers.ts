@@ -3,7 +3,8 @@ import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import * as db from "./db";
 import { systemRouter } from "./_core/systemRouter";
-import { adminProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { deleteReportOrder, getUpiInfo, listMyReports, listReportsForAdmin, reviewReportPayment, submitReportUtr } from "./reportOrders";
 import { aviraRouter } from "./avira";
 import { loginAdminWithPassword, loginWithPassword, registerPasswordUser, requestPasswordReset, resetPassword, verifyPasswordEmail } from "./passwordAuth";
 import { requestEmailLoginCode, verifyEmailLoginCode } from "./emailCodeAuth";
@@ -47,6 +48,15 @@ export const appRouter = router({
   }),
 
   avira: aviraRouter,
+
+  reportOrders: router({
+    mine: protectedProcedure.query(({ ctx }) => listMyReports(ctx.user.id)),
+    paymentInfo: protectedProcedure.query(() => getUpiInfo()),
+    submitUtr: protectedProcedure.input(z.object({ orderId: z.number().int().positive(), utr: z.string().max(60) })).mutation(({ ctx, input }) => submitReportUtr(ctx.user.id, input)),
+    adminList: adminProcedure.query(() => listReportsForAdmin()),
+    adminReview: adminProcedure.input(z.object({ orderId: z.number().int().positive(), decision: z.enum(["approve", "reject"]), note: z.string().max(500).optional() })).mutation(({ ctx, input }) => reviewReportPayment(ctx.user.id, input)),
+    adminDelete: adminProcedure.input(z.object({ orderId: z.number().int().positive() })).mutation(({ ctx, input }) => deleteReportOrder(ctx.user.id, input.orderId)),
+  }),
 
   // TODO: add feature routers here, e.g.
   // todo: router({
