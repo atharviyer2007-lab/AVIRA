@@ -39,6 +39,7 @@ const footerGroups = [
       { href: "/contact", label: "Contact" },
       { href: "/support", label: "Help & support" },
       { href: "/login", label: "Sign in / account" },
+      { href: "/waitlist", label: "Waitlist / callback" },
     ],
   },
   {
@@ -73,7 +74,7 @@ function updateMeta(
 export function PageMeta({
   title,
   description,
-  robots = "index,follow",
+  robots = "noindex,nofollow",
 }: {
   title: string;
   description: string;
@@ -420,7 +421,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
       <SiteHeader />
-      <main id="main-content">{children}</main>
+      <main id="main-content" tabIndex={-1}>{children}</main>
       <SiteFooter />
     </>
   );

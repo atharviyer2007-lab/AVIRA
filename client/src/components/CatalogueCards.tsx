@@ -3,8 +3,8 @@ import { Link } from "wouter";
 import type { HealthPackage, TestListing } from "@/data/catalog";
 import { sampleLabel } from "@/data/catalog";
 
-export type DatabaseTest = Omit<TestListing, "category"> & { category: string; labData?: { prices: Array<{ price: { available: boolean } }>; slots: unknown[] } };
-export type DatabasePackage = Omit<HealthPackage, "category"> & { category: string };
+export type DatabaseTest = Omit<TestListing, "category"> & { category: string; lifeStage?: string | null; labData?: { prices: Array<{ price: { available: boolean } }>; slots: unknown[] } };
+export type DatabasePackage = Omit<HealthPackage, "category"> & { category: string; lifeStage?: string | null };
 
 export function TestCard({ test }: { test: DatabaseTest }) {
   return <article className="catalogue-card">
