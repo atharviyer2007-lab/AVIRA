@@ -16,7 +16,7 @@ const faqs = [
   { question: "Can I book a test through AVIRA right now?", answer: "Not yet. This is a preview only. No laboratory integrations, prices, appointments or payment processing are connected, so no booking can be completed." },
   { question: "Are these tests and packages available?", answer: <>Not yet. Catalogue entries are labelled <strong>{sampleLabel}</strong> and remain unavailable until clinical and provider verification is complete.</> },
   { question: "Does AVIRA provide medical advice?", answer: "No. This preview does not diagnose, interpret results or recommend treatment. Health information needs review by qualified clinicians before publication." },
-  { question: "Can I create an account or view reports?", answer: "You can sign in with your email and password to see your own follow-up requests. Private medical reports are not connected; please do not upload or share health records." },
+  { question: "Can I create an account or view reports?", answer: "You can sign in with an email code, password, or Google when available to see your own follow-up requests. Private medical reports are not connected; please do not upload or share health records." },
 ];
 
 export default function Home() {

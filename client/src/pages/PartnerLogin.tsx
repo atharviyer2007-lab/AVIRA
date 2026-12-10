@@ -14,7 +14,7 @@ export default function PartnerLogin() {
     <div className="page-wrap container">
       <PageMeta
         title="Laboratory partner login"
-        description="Partner portal sign-in uses the AVIRA email and password account. Access requires administrator approval."
+        description="Partner portal sign-in uses an AVIRA email code, password, or Google account when available. Access requires administrator approval."
         robots="noindex,nofollow"
       />
       <div className="page-intro">
@@ -28,7 +28,7 @@ export default function PartnerLogin() {
           <h2>{loading ? "Checking your account…" : user ? "Email account connected" : "Sign in with email"}</h2>
           {loading ? <p>Checking authentication status.</p> : !user ? (
             <>
-              <p>Sign in or create an account using your email address and password. Signing in alone does not grant partner permissions.</p>
+              <p>Sign in or create an account using an email code, password, or Google when available. Signing in alone does not grant partner permissions.</p>
               <Link className="button" href="/login?returnTo=%2Fpartner%2Flogin">Continue to email sign in <ArrowRight size={14} /></Link>
             </>
           ) : application.isLoading ? <p>Checking partner application…</p> : application.error ? <p role="alert">Unable to check the partner application. Please retry.</p> : application.data?.status === "approved" ? (
